@@ -563,7 +563,7 @@ const StudentCourses = ({ courses, view, setView }) => {
   };
 
   return (
-    <div className="rounded-3xl border border-[#4DB990]/10 bg-white p-4 shadow-[0_10px_35px_rgba(5,16,14,0.06)] sm:p-7">
+<div className="rounded-3xl border border-[#e5e7eb] bg-white p-4 shadow-[0_4px_24px_rgba(0,0,0,0.06)] sm:p-7">
       <div className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-3 ml-.95">
           <h3 className="text-[1.75rem] font-bold tracking-tight text-[#05100E]">
