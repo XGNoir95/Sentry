@@ -5,15 +5,26 @@ import {
   Route,
   Navigate,
 } from "react-router-dom";
-import LoginPage from "./pages/LoginPage";
-import RegisterPage from "./pages/RegisterPage";
-import DashboardLayout from "./Layouts/DashboardLayout";
-import StudentDashboard from "./pages/student/StudentDashboard";
-import StudentCourses from "./pages/student/StudentCourses";
-import StudentSummary from "./pages/student/StudentSummary";
 import { Activity, ScanFace, PencilLine } from "lucide-react";
 
-/* ── Shared course data ─────────────────────────────────────────────────── */
+/* ── Layouts ── */
+import DashboardLayout        from "./Layouts/DashboardLayout";
+import TeacherDashboardLayout from "./Layouts/TeacherDashboardLayout";
+
+/* ── Auth pages ── */
+import LoginPage    from "./pages/LoginPage";
+import RegisterPage from "./pages/RegisterPage";
+
+/* ── Student pages ── */
+import StudentDashboard from "./pages/student/StudentDashboard";
+import StudentCourses   from "./pages/student/StudentCourses";
+import StudentSummary   from "./pages/student/StudentSummary";
+
+/* ── Teacher pages ── */
+import TeacherPage          from "./pages/teacher/TeacherPage";
+import TeacherCourseDetails from "./pages/teacher/TeacherCourseDetails";
+
+/* ── Shared course data (student) ─────────────────────────────────────── */
 const COURSES = [
   {
     code: "CS301",
@@ -71,20 +82,18 @@ const COURSES = [
   },
 ];
 
-/* ── StudentPage: pure data + section shell ─────────────────────────────── */
+/* ── Student page shell ────────────────────────────────────────────────── */
 const StudentPage = () => {
   const [view, setView] = useState("grid");
-
   return (
     <div
-      className="mx-auto lg:mx-27 min-h-screen bg-white px-4 sm:px-6 lg:px-10"
+      className="mx-auto lg:mx-27 min-h-screen bg-[#F5F7FA] px-4 sm:px-6 lg:px-10"
       style={{ fontFamily: "'DM Sans', 'Segoe UI', sans-serif" }}
     >
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap');
         html { scroll-behavior: smooth; }
       `}</style>
-
       <div className="mx-auto w-full max-w-[1640px] py-6 lg:py-8">
 
         <div id="dashboard" className="scroll-mt-32">
@@ -95,10 +104,6 @@ const StudentPage = () => {
           <StudentCourses courses={COURSES} view={view} setView={setView} />
         </div>
 
-        {/* <div id="appeals" className="scroll-mt-32 pt-6">
-          <StudentAppeals />
-        </div> */}
-
         <div id="summary" className="scroll-mt-32 pt-6">
           <StudentSummary />
         </div>
@@ -108,17 +113,26 @@ const StudentPage = () => {
   );
 };
 
-/* ── App ────────────────────────────────────────────────────────────────── */
+/* ── App ───────────────────────────────────────────────────────────────── */
 function App() {
   return (
     <Router>
       <Routes>
-        <Route path="/" element={<LoginPage />} />
+        {/* Auth */}
+        <Route path="/"         element={<LoginPage />}    />
         <Route path="/register" element={<RegisterPage />} />
 
+        {/* Student */}
         <Route path="/student" element={<DashboardLayout />}>
-          <Route index element={<Navigate to="dashboard" replace />} />
+          <Route index           element={<Navigate to="dashboard" replace />} />
           <Route path="dashboard" element={<StudentPage />} />
+        </Route>
+
+        {/* Teacher */}
+        <Route path="/teacher" element={<TeacherDashboardLayout />}>
+          <Route index            element={<Navigate to="dashboard" replace />} />
+          <Route path="dashboard" element={<TeacherPage />} />
+          <Route path="courses/:courseCode" element={<TeacherCourseDetails />} />
         </Route>
       </Routes>
     </Router>
