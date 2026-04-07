@@ -130,45 +130,11 @@ const Gauge = ({ pct = 0 }) => {
 };
 
 /* ── Appeal Modal ─────────────────────────────────────────────────────── */
-const AppealModal = ({ dateKey, courseName, classId, onClose, onSuccess }) => {
+const AppealModal = ({ dateKey, courseName, classId, recordId, onClose, onSuccess }) => {
   const [reason, setReason]     = useState("");
   const [loading, setLoading]   = useState(false);
   const [error, setError]       = useState("");
   const [success, setSuccess]   = useState(false);
-  const [recordId, setRecordId] = useState(null);
-  const [fetching, setFetching] = useState(true);
-
-  // Convert Date to local "YYYY-MM-DD" (avoids UTC shift)
-  const toLocalDateKey = (d) => {
-    const dt = new Date(d);
-    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
-  };
-
-  // Fetch the attendance record ID for this date+class
-  useEffect(() => {
-    const fetchRecord = async () => {
-      try {
-        const allRes = await studentAPI.getAttendance();
-        const records = allRes.data.data.records || [];
-        const match = records.find(r => {
-          const recDate = toLocalDateKey(r.date);
-          const recClassId = r.class?._id || r.class;
-          return recDate === dateKey && recClassId === classId && r.status === "absent";
-        });
-        if (match) {
-          setRecordId(match._id);
-          setError(""); // Clear any previous error
-        } else {
-          setError("Could not find the attendance record for this date.");
-        }
-      } catch {
-        setError("Failed to load record details.");
-      } finally {
-        setFetching(false);
-      }
-    };
-    fetchRecord();
-  }, [dateKey, classId]);
 
   const handleSubmit = async () => {
     if (!reason.trim()) {
@@ -228,10 +194,10 @@ const AppealModal = ({ dateKey, courseName, classId, onClose, onSuccess }) => {
         </div>
 
         <div className="px-6 py-5 flex flex-col gap-4">
-          {fetching ? (
+          {!recordId ? (
             <div className="flex flex-col items-center justify-center py-8 gap-2">
-              <Loader2 size={24} className="animate-spin text-slate-400" />
-              <p className="text-[0.85rem] text-slate-400">Loading record details…</p>
+              <AlertTriangle size={24} className="text-red-400" />
+              <p className="text-[0.85rem] text-red-500 font-medium">Could not find attendance record ID.</p>
             </div>
           ) : success ? (
             <div className="flex flex-col items-center py-6 gap-2">
@@ -744,6 +710,7 @@ const CourseDetail = ({ course, onClose, onDataChange }) => {
           dateKey={appealModal}
           courseName={course.name}
           classId={course._id}
+          recordId={course.recordMap?.[appealModal]}
           onClose={() => setAppealModal(null)}
           onSuccess={() => { setAppealModal(null); onDataChange?.(); }}
         />

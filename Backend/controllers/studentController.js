@@ -70,9 +70,11 @@ export const getCourses = catchAsync(async (req, res) => {
 
       // Build attendanceMap: { "YYYY-MM-DD": "present" | "absent" }
       const attendanceMap = {};
+      const recordMap = {};
       for (const r of records) {
         const dateKey = localDateKey(r.date);
         attendanceMap[dateKey] = r.status;
+        recordMap[dateKey] = r._id;
       }
 
       const presentCount = records.filter((r) => r.status === "present").length;
@@ -89,6 +91,7 @@ export const getCourses = catchAsync(async (req, res) => {
         attendance: attendancePct,
         scheduleDays: cls.scheduleDays || [],
         attendanceMap,
+        recordMap,
         department: cls.department,
         semester: cls.semester,
         announcements: cls.announcements || [],

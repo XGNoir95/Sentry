@@ -146,7 +146,7 @@ const AttendanceModal = ({ onClose, courseName, onSubmit }) => {
                   className="flex w-full items-center justify-center gap-2.5 rounded-[12px] border border-[#e5e7eb] bg-white py-3 text-[0.88rem] font-bold text-slate-500 transition hover:bg-[#f9fafb]">
                   <Upload size={15} strokeWidth={2} /> Upload from Device
                 </button>
-                <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleFile} />
+                <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
                 <p className="text-center text-[0.75rem] font-medium text-slate-400">Supports JPG, PNG · Max 10MB</p>
               </div>
             )}
