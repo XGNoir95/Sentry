@@ -1,42 +1,10 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Users, ChevronDown, Grid2X2,
-  Clock, BarChart2, AlertTriangle, ArrowRight,
+  Clock, BarChart2, AlertTriangle, ArrowRight, Trash2,
 } from "lucide-react";
-
-const COURSES = [
-  {
-    code: "CS301",
-    name: "Data Structures & Algorithms",
-    schedule: "Mon, Wed • 2:00 PM",
-    room: "Room 402, Building A",
-    enrolled: 42,
-    attendance: 95,
-    atRisk: 2,
-    sessions: { held: 24, total: 26 },
-  },
-  {
-    code: "MTH205",
-    name: "Linear Algebra",
-    schedule: "Tue, Thu • 10:00 PM",
-    room: "Hall B, Room 12",
-    enrolled: 38,
-    attendance: 78,
-    atRisk: 8,
-    sessions: { held: 20, total: 26 },
-  },
-  {
-    code: "ENG102",
-    name: "Technical Writing",
-    schedule: "Friday • 1:00 PM",
-    room: "Media Lab, Floor 3",
-    enrolled: 28,
-    attendance: 100,
-    atRisk: 0,
-    sessions: { held: 12, total: 12 },
-  },
-];
+import { teacherAPI } from "../../services/api";
 
 /* ── helpers ── */
 const attColor  = (a) => a >= 75 ? "#16a34a" : "#dc2626";
@@ -44,9 +12,22 @@ const attBg     = (a) => a >= 75 ? "#f0fdf4" : "#fef2f2";
 const attBorder = (a) => a >= 75 ? "#bbf7d0" : "#fecaca";
 
 /* ── Single course card ── */
-const CourseCard = ({ course }) => {
+const CourseCard = ({ course, onDelete }) => {
   const navigate = useNavigate();
-  const { code, name, schedule, enrolled, attendance, atRisk, sessions } = course;
+  const {
+    _id,
+    class_code,
+    class_name,
+    schedule,
+    students,
+    attendance = 100,
+    atRisk = 0,
+    sessions = { held: 0, total: 0 },
+  } = course;
+
+  const code = class_code;
+  const name = class_name;
+  const enrolled = students?.length || 0;
 
   const ac   = attColor(attendance);
   const ab   = attBg(attendance);
@@ -56,7 +37,7 @@ const CourseCard = ({ course }) => {
   const riskBg     = atRisk > 0 ? "#fef2f2" : "#f9fafb";
   const riskBorder = atRisk > 0 ? "#fecaca" : "#e5e7eb";
 
-  const pct = Math.round((sessions.held / sessions.total) * 100);
+  const pct = sessions.total > 0 ? Math.round((sessions.held / sessions.total) * 100) : 0;
   const go  = () => navigate(`/teacher/courses/${code.toLowerCase()}`);
 
   return (
@@ -79,7 +60,7 @@ const CourseCard = ({ course }) => {
         <div className="mb-[18px] flex flex-col gap-[6px]">
           <div className="flex items-center gap-[7px] text-[0.9rem] text-slate-500">
             <Clock size={13} className="shrink-0 text-[#d1d5db]" />
-            <span>{schedule}</span>
+            <span>{schedule || "No schedule set"}</span>
           </div>
           <div className="flex items-center gap-[7px] text-[0.9rem] text-slate-500">
             <Users size={13} className="shrink-0 text-[#d1d5db]" />
@@ -158,15 +139,23 @@ const CourseCard = ({ course }) => {
         <div className="mt-auto flex gap-2">
           <button
             onClick={go}
-            className="flex-1 rounded-[9px] border border-[#e5e7eb] bg-white px-3 py-2 text-[0.82rem] font-semibold text-slate-500 transition hover:bg-[#f9fafb]"
+            title="Manage Students"
+            className="flex-1 rounded-[9px] border border-[#e5e7eb] bg-white px-2 py-2 text-[0.82rem] font-semibold text-slate-500 transition hover:bg-[#f9fafb]"
           >
-            Manage Students
+            Manage
+          </button>
+          <button
+            onClick={() => onDelete(course._id)}
+            title="Delete Course"
+            className="flex items-center justify-center rounded-[9px] border border-red-200 bg-red-50/50 px-3 py-2 text-red-600 transition hover:bg-red-50 hover:border-red-300"
+          >
+            <Trash2 size={16} />
           </button>
           <button
             onClick={go}
             className="group flex flex-1 items-center justify-center gap-1.5 rounded-[9px] bg-[#05100E] px-3 py-2 text-[0.9rem] font-bold text-white transition hover:bg-[#1a2e28]"
           >
-            View Details
+            Details
             <ArrowRight
               size={13}
               strokeWidth={2.5}
@@ -180,14 +169,74 @@ const CourseCard = ({ course }) => {
 };
 
 /* ── Main ── */
-const TeacherCourses = () => {
+const TeacherCourses = ({ refreshKey = 0, onDataChange, searchQuery = "" }) => {
   const [view, setView] = useState("grid");
+  const [courses, setCourses] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  const totalEnrolled = COURSES.reduce((s, c) => s + c.enrolled, 0);
-  const avgAttendance = Math.round(
-    COURSES.reduce((s, c) => s + c.attendance, 0) / COURSES.length
-  );
-  const totalAtRisk = COURSES.reduce((s, c) => s + c.atRisk, 0);
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        const [classRes, statsRes] = await Promise.all([
+          teacherAPI.getClasses(),
+          teacherAPI.getStats(),
+        ]);
+        const classes = classRes.data.data.classes || [];
+        const classStats = statsRes.data.data.classStats || [];
+
+        // Merge stats into each class
+        const merged = classes.map((cls) => {
+          const stat = classStats.find(
+            (s) => s._id === cls._id || s.class_code === cls.class_code
+          );
+          return {
+            ...cls,
+            attendance: stat?.attendance ?? 100,
+            atRisk: stat?.atRisk ?? 0,
+            sessions: { held: stat?.sessionsHeld ?? 0, total: stat?.sessionsHeld ?? 0 },
+          };
+        });
+
+        setCourses(merged);
+      } catch (err) {
+        console.error("Failed to fetch classes:", err);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchData();
+  }, [refreshKey]);
+
+  const handleDelete = async (classId) => {
+    if (!window.confirm("Are you sure you want to delete this course? All attendance data will be permanently lost.")) return;
+    try {
+      await teacherAPI.deleteClass(classId);
+      setCourses(courses.filter((c) => c._id !== classId));
+      if (onDataChange) onDataChange();
+    } catch (err) {
+      alert(err.response?.data?.message || "Failed to delete course");
+    }
+  };
+
+  const totalEnrolled = courses.reduce((s, c) => s + (c.students?.length || 0), 0);
+  const avgAttendance = courses.length > 0
+    ? Math.round(courses.reduce((s, c) => s + (c.attendance ?? 100), 0) / courses.length)
+    : 0;
+  const totalAtRisk = courses.reduce((s, c) => s + (c.atRisk || 0), 0);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-16">
+        <div className="h-8 w-8 animate-spin rounded-full border-[3px] border-[#e5e7eb] border-t-[#4DB990]" />
+      </div>
+    );
+  }
+
+  const filteredCourses = courses.filter((c) => {
+    if (!searchQuery) return true;
+    const lowerQ = searchQuery.toLowerCase();
+    return c.class_name?.toLowerCase().includes(lowerQ) || c.class_code?.toLowerCase().includes(lowerQ);
+  });
 
   return (
     <div className="rounded-3xl border border-[#e5e7eb] bg-white p-4 shadow-[0_4px_24px_rgba(0,0,0,0.06)] sm:p-7">
@@ -198,12 +247,12 @@ const TeacherCourses = () => {
             My Courses
           </h3>
           <span className="rounded-full border border-[#e5e7eb] bg-[#f9fafb] px-2.5 py-0.5 text-[0.82rem] font-semibold text-slate-500">
-            {COURSES.length} active
+            {filteredCourses.length} {searchQuery ? "found" : "active"}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button className="flex items-center gap-2 rounded-2xl border border-[#e5e7eb] bg-white px-4 py-2.5 text-sm font-medium text-slate-600 shadow-sm transition hover:bg-[#f9fafb]">
-            Spring 2024 <ChevronDown size={15} />
+            Current Semester <ChevronDown size={15} />
           </button>
           <button
             onClick={() => setView("grid")}
@@ -266,11 +315,19 @@ const TeacherCourses = () => {
       </div>
 
       {/* Card grid */}
-      <div className="grid items-stretch grid-cols-1 gap-[14px] sm:grid-cols-2 xl:grid-cols-3">
-        {COURSES.map((course) => (
-          <CourseCard key={course.code} course={course} />
-        ))}
-      </div>
+      {filteredCourses.length > 0 ? (
+        <div className="grid items-stretch grid-cols-1 gap-[14px] sm:grid-cols-2 xl:grid-cols-3">
+          {filteredCourses.map((course) => (
+            <CourseCard key={course._id || course.class_code} course={course} onDelete={handleDelete} />
+          ))}
+        </div>
+      ) : (
+        <div className="flex flex-col items-center justify-center py-16 text-slate-400">
+          <Users size={40} strokeWidth={1.2} className="mb-3 opacity-30" />
+          <p className="text-[1rem] font-medium">No courses yet</p>
+          <p className="mt-1 text-[0.88rem]">Create your first course from the dashboard above.</p>
+        </div>
+      )}
     </div>
   );
 };

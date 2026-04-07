@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   GraduationCap,
   Users,
@@ -8,18 +8,49 @@ import {
   Eye,
   EyeOff,
   ArrowRight,
+  Loader2,
 } from "lucide-react";
 import AuthLeftPanel from "../components/AuthLeftPanel";
 import MobileAuthBrand from "../components/MobileAuthBrand";
+import { useAuth } from "../context/AuthContext";
 
 const LoginPage = () => {
+  const navigate = useNavigate();
+  const { login } = useAuth();
+
   const [portal, setPortal] = useState("student");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [biometricConsent, setBiometricConsent] = useState(false);
+  const [error, setError] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    console.log("Login submitted");
+    setError("");
+
+    if (!email || !password) {
+      setError("Please fill in all fields.");
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const user = await login(email, password, portal);
+      // Redirect based on role
+      if (user.role === "teacher") {
+        navigate("/teacher/dashboard", { replace: true });
+      } else {
+        navigate("/student/dashboard", { replace: true });
+      }
+    } catch (err) {
+      const msg =
+        err.response?.data?.message || "Login failed. Please try again.";
+      setError(msg);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -45,6 +76,13 @@ const LoginPage = () => {
               onSubmit={handleSubmit}
               className="space-y-5 rounded-3xl border border-[#4DB990]/15 bg-white p-5 shadow-[0_20px_60px_rgba(1,63,53,0.08)] sm:p-8"
             >
+              {/* Error message */}
+              {error && (
+                <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-600">
+                  {error}
+                </div>
+              )}
+
               <div>
                 <label className="mb-2 block text-[1rem] font-semibold text-slate-700">
                   Select Portal
@@ -116,6 +154,8 @@ const LoginPage = () => {
                   />
                   <input
                     type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
                     placeholder="username@university.edu"
                     className="w-full rounded-xl border border-slate-300 bg-white py-3 pl-10 pr-4 text-sm outline-none transition focus:border-[#4DB990] focus:ring-4 focus:ring-[#B5EACB]/40"
                   />
@@ -134,6 +174,8 @@ const LoginPage = () => {
                   />
                   <input
                     type={showPassword ? "text" : "password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
                     className="w-full rounded-xl border border-slate-300 bg-white py-3 pl-10 pr-12 text-sm outline-none transition focus:border-[#4DB990] focus:ring-4 focus:ring-[#B5EACB]/40"
                   />
@@ -169,10 +211,20 @@ const LoginPage = () => {
 
               <button
                 type="submit"
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#013F35] px-4 py-3 text-[1rem] font-semibold text-white shadow-md transition hover:bg-[#012f28]"
+                disabled={isLoading}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#013F35] px-4 py-3 text-[1rem] font-semibold text-white shadow-md transition hover:bg-[#012f28] disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                Secure Login
-                <ArrowRight size={16} />
+                {isLoading ? (
+                  <>
+                    <Loader2 size={16} className="animate-spin" />
+                    Signing in…
+                  </>
+                ) : (
+                  <>
+                    Secure Login
+                    <ArrowRight size={16} />
+                  </>
+                )}
               </button>
 
               <div className="relative py-1 text-center">

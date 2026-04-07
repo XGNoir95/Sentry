@@ -5,6 +5,9 @@ import {
   getAttendance,
   getAttendanceByClass,
   joinClass,
+  leaveClass,
+  submitAppeal,
+  getAppeals,
 } from "../controllers/studentController.js";
 import { authMiddleware, studentOnly } from "../middlewares/auth.js";
 
@@ -18,5 +21,8 @@ router.get("/courses", getCourses);
 router.get("/attendance", getAttendance);
 router.get("/attendance/:classId", getAttendanceByClass);
 router.post("/join-class", joinClass);
+router.post("/leave-class", leaveClass);
+router.post("/appeal", submitAppeal);
+router.get("/appeals", getAppeals);
 
 export default router;

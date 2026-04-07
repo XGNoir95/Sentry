@@ -1,8 +1,16 @@
 import Student from "../models/Student.js";
 import Class from "../models/Class.js";
 import AttendanceRecord from "../models/AttendanceRecord.js";
+import Appeal from "../models/Appeal.js";
 import catchAsync from "../utils/catchAsync.js";
 import apiResponse from "../utils/apiResponse.js";
+import { getIO } from "../utils/socket.js";
+
+// Convert a Date to "YYYY-MM-DD" in local timezone (avoids UTC shift)
+const localDateKey = (d) => {
+  const dt = new Date(d);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+};
 
 // ── GET /api/student/dashboard ─────────────────────────────────────────────
 export const getDashboard = catchAsync(async (req, res) => {
@@ -63,7 +71,7 @@ export const getCourses = catchAsync(async (req, res) => {
       // Build attendanceMap: { "YYYY-MM-DD": "present" | "absent" }
       const attendanceMap = {};
       for (const r of records) {
-        const dateKey = r.date.toISOString().split("T")[0];
+        const dateKey = localDateKey(r.date);
         attendanceMap[dateKey] = r.status;
       }
 
@@ -83,6 +91,7 @@ export const getCourses = catchAsync(async (req, res) => {
         attendanceMap,
         department: cls.department,
         semester: cls.semester,
+        announcements: cls.announcements || [],
       };
     })
   );
@@ -122,7 +131,7 @@ export const getAttendanceByClass = catchAsync(async (req, res) => {
   // Build attendanceMap
   const attendanceMap = {};
   for (const r of records) {
-    const dateKey = r.date.toISOString().split("T")[0];
+    const dateKey = localDateKey(r.date);
     attendanceMap[dateKey] = r.status;
   }
 
@@ -170,6 +179,9 @@ export const joinClass = catchAsync(async (req, res) => {
   cls.students.push(student._id);
   await cls.save();
 
+  // Notify all connected clients
+  getIO().emit("refresh-data");
+
   apiResponse(res, 200, "Successfully joined class", {
     class: {
       _id: cls._id,
@@ -178,3 +190,98 @@ export const joinClass = catchAsync(async (req, res) => {
     },
   });
 });
+
+// ── POST /api/student/leave-class ───────────────────────────────────────────
+export const leaveClass = catchAsync(async (req, res) => {
+  const { classId } = req.body;
+
+  if (!classId) {
+    return apiResponse(res, 400, "Class ID is required");
+  }
+
+  const student = await Student.findOne({ user: req.user._id });
+  if (!student) {
+    return apiResponse(res, 404, "Student profile not found");
+  }
+
+  const cls = await Class.findById(classId);
+
+  if (!cls) {
+    return apiResponse(res, 404, "Class not found");
+  }
+
+  // Remove student from class
+  cls.students = cls.students.filter((id) => id.toString() !== student._id.toString());
+  await cls.save();
+
+  // Optional: delete associated attendance records and appeals for this class to prevent orphans
+  await AttendanceRecord.deleteMany({ student: student._id, class: cls._id });
+  await Appeal.deleteMany({ student: student._id, class: cls._id });
+
+  // Notify all connected clients
+  getIO().emit("refresh-data");
+
+  apiResponse(res, 200, "Successfully left class");
+});
+
+// ── POST /api/student/appeal ──────────────────────────────────────────────
+export const submitAppeal = catchAsync(async (req, res) => {
+  const { attendanceRecordId, reason } = req.body;
+
+  if (!attendanceRecordId || !reason?.trim()) {
+    return apiResponse(res, 400, "Attendance record ID and reason are required");
+  }
+
+  const student = await Student.findOne({ user: req.user._id });
+  if (!student) {
+    return apiResponse(res, 404, "Student profile not found");
+  }
+
+  const record = await AttendanceRecord.findById(attendanceRecordId);
+  if (!record) {
+    return apiResponse(res, 404, "Attendance record not found");
+  }
+
+  // Verify the record belongs to this student
+  if (record.student.toString() !== student._id.toString()) {
+    return apiResponse(res, 403, "This attendance record does not belong to you");
+  }
+
+  // Only allow appeals for absent records
+  if (record.status !== "absent") {
+    return apiResponse(res, 400, "You can only appeal absent records");
+  }
+
+  // Check if already appealed
+  const existingAppeal = await Appeal.findOne({ attendanceRecord: record._id });
+  if (existingAppeal) {
+    return apiResponse(res, 400, "You have already appealed this record");
+  }
+
+  const appeal = await Appeal.create({
+    student: student._id,
+    class: record.class,
+    attendanceRecord: record._id,
+    date: record.date,
+    reason: reason.trim(),
+  });
+
+  apiResponse(res, 201, "Appeal submitted successfully", { appeal });
+});
+
+// ── GET /api/student/appeals ──────────────────────────────────────────────
+export const getAppeals = catchAsync(async (req, res) => {
+  const student = await Student.findOne({ user: req.user._id });
+  if (!student) {
+    return apiResponse(res, 404, "Student profile not found");
+  }
+
+  const appeals = await Appeal.find({ student: student._id })
+    .populate("class", "class_name class_code")
+    .populate("attendanceRecord", "date status")
+    .sort({ createdAt: -1 })
+    .lean();
+
+  apiResponse(res, 200, "Appeals retrieved", { appeals });
+});
+

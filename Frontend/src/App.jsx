@@ -1,11 +1,11 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
+import { socket, connectSocket, disconnectSocket } from "./services/socket";
 import {
   BrowserRouter as Router,
   Routes,
   Route,
   Navigate,
 } from "react-router-dom";
-import { Activity, ScanFace, PencilLine } from "lucide-react";
 
 /* ── Layouts ── */
 import DashboardLayout        from "./Layouts/DashboardLayout";
@@ -24,67 +24,51 @@ import StudentSummary   from "./pages/student/StudentSummary";
 import TeacherPage          from "./pages/teacher/TeacherPage";
 import TeacherCourseDetails from "./pages/teacher/TeacherCourseDetails";
 
-/* ── Shared course data (student) ─────────────────────────────────────── */
-const COURSES = [
-  {
-    code: "CS301",
-    name: "Data Structures & Algorithms",
-    instructor: "Dr. Alan Turing",
-    schedule: "Mon, Wed • 2:00 PM",
-    attendance: 95,
-    accent: "#4DB990",
-    icon: Activity,
-    attendanceColor: "#22c55e",
-    chipBg: "bg-[#4DB990]/15",
-    chipText: "text-[#108465]",
-    scheduleDays: [0, 2],
-    attendanceMap: {
-      "2024-03-01": "present", "2024-03-04": "present", "2024-03-06": "absent",
-      "2024-03-08": "present", "2024-03-11": "present", "2024-03-13": "present",
-      "2024-03-15": "present", "2024-03-18": "present", "2024-03-20": "present",
-      "2024-03-22": "present", "2024-03-25": "present", "2024-03-27": "present",
-    },
-  },
-  {
-    code: "MTH205",
-    name: "Linear Algebra",
-    instructor: "Prof. Sarah Connor",
-    schedule: "Tue, Thu • 10:00 AM",
-    attendance: 78,
-    accent: "#71d6c1",
-    icon: ScanFace,
-    attendanceColor: "#ef4444",
-    chipBg: "bg-[#B5EACB]/25",
-    chipText: "text-[#0f766e]",
-    scheduleDays: [1, 3],
-    attendanceMap: {
-      "2024-03-05": "present", "2024-03-07": "absent", "2024-03-12": "present",
-      "2024-03-14": "absent",  "2024-03-19": "present", "2024-03-21": "present",
-      "2024-03-26": "present", "2024-03-28": "present",
-    },
-  },
-  {
-    code: "ENG102",
-    name: "Technical Writing",
-    instructor: "Dr. Emily Chen",
-    schedule: "Friday • 1:00 PM",
-    attendance: 100,
-    accent: "#108465",
-    icon: PencilLine,
-    attendanceColor: "#22c55e",
-    chipBg: "bg-[#B5EACB]/20",
-    chipText: "text-[#108465]",
-    scheduleDays: [4],
-    attendanceMap: {
-      "2024-03-01": "present", "2024-03-08": "present", "2024-03-15": "present",
-      "2024-03-22": "present", "2024-03-29": "present",
-    },
-  },
-];
+/* ── Auth & Protection ── */
+import { AuthProvider, useAuth } from "./context/AuthContext";
+import ProtectedRoute from "./components/ProtectedRoute";
+import { studentAPI } from "./services/api";
 
 /* ── Student page shell ────────────────────────────────────────────────── */
 const StudentPage = () => {
+  const { user } = useAuth();
   const [view, setView] = useState("grid");
+  const [courses, setCourses] = useState([]);
+  const [loadingCourses, setLoadingCourses] = useState(true);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const triggerRefresh = useCallback(() => setRefreshKey((k) => k + 1), []);
+
+  useEffect(() => {
+    connectSocket(user);
+
+    socket.on("refresh-data", () => {
+      console.log("Real-time event: refreshing data");
+      triggerRefresh();
+    });
+
+    return () => {
+      socket.off("refresh-data");
+      disconnectSocket();
+    };
+  }, [user, triggerRefresh]);
+
+  const fetchCourses = useCallback(async () => {
+    try {
+      const res = await studentAPI.getCourses();
+      setCourses(res.data.data.courses || []);
+    } catch (err) {
+      console.error("Failed to fetch courses:", err);
+    } finally {
+      setLoadingCourses(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchCourses();
+  }, [fetchCourses, refreshKey]);
+
   return (
     <div
       className="mx-auto lg:mx-27 min-h-screen bg-[#F5F7FA] px-4 sm:px-6 lg:px-10"
@@ -97,11 +81,17 @@ const StudentPage = () => {
       <div className="mx-auto w-full max-w-[1640px] py-6 lg:py-8">
 
         <div id="dashboard" className="scroll-mt-32">
-          <StudentDashboard />
+          <StudentDashboard refreshKey={refreshKey} onDataChange={triggerRefresh} searchQuery={searchQuery} setSearchQuery={setSearchQuery} />
         </div>
 
         <div id="courses" className="scroll-mt-32">
-          <StudentCourses courses={COURSES} view={view} setView={setView} />
+          {loadingCourses ? (
+            <div className="flex items-center justify-center py-16">
+              <div className="h-8 w-8 animate-spin rounded-full border-[3px] border-[#e5e7eb] border-t-[#4DB990]" />
+            </div>
+          ) : (
+            <StudentCourses courses={courses} view={view} setView={setView} onDataChange={triggerRefresh} searchQuery={searchQuery} />
+          )}
         </div>
 
         <div id="summary" className="scroll-mt-32 pt-6">
@@ -113,29 +103,50 @@ const StudentPage = () => {
   );
 };
 
+
+/* ── Auth redirect: if already logged in, redirect to dashboard ── */
+const AuthRedirect = ({ children }) => {
+  const { isAuthenticated, user } = useAuth();
+  if (isAuthenticated && user) {
+    const dest = user.role === "teacher" ? "/teacher/dashboard" : "/student/dashboard";
+    return <Navigate to={dest} replace />;
+  }
+  return children;
+};
+
 /* ── App ───────────────────────────────────────────────────────────────── */
 function App() {
   return (
-    <Router>
-      <Routes>
-        {/* Auth */}
-        <Route path="/"         element={<LoginPage />}    />
-        <Route path="/register" element={<RegisterPage />} />
+    <AuthProvider>
+      <Router>
+        <Routes>
+          {/* Auth — redirect if already logged in */}
+          <Route path="/" element={<AuthRedirect><LoginPage /></AuthRedirect>} />
+          <Route path="/register" element={<AuthRedirect><RegisterPage /></AuthRedirect>} />
 
-        {/* Student */}
-        <Route path="/student" element={<DashboardLayout />}>
-          <Route index           element={<Navigate to="dashboard" replace />} />
-          <Route path="dashboard" element={<StudentPage />} />
-        </Route>
+          {/* Student */}
+          <Route path="/student" element={
+            <ProtectedRoute role="student">
+              <DashboardLayout />
+            </ProtectedRoute>
+          }>
+            <Route index element={<Navigate to="dashboard" replace />} />
+            <Route path="dashboard" element={<StudentPage />} />
+          </Route>
 
-        {/* Teacher */}
-        <Route path="/teacher" element={<TeacherDashboardLayout />}>
-          <Route index            element={<Navigate to="dashboard" replace />} />
-          <Route path="dashboard" element={<TeacherPage />} />
-          <Route path="courses/:courseCode" element={<TeacherCourseDetails />} />
-        </Route>
-      </Routes>
-    </Router>
+          {/* Teacher */}
+          <Route path="/teacher" element={
+            <ProtectedRoute role="teacher">
+              <TeacherDashboardLayout />
+            </ProtectedRoute>
+          }>
+            <Route index element={<Navigate to="dashboard" replace />} />
+            <Route path="dashboard" element={<TeacherPage />} />
+            <Route path="courses/:courseCode" element={<TeacherCourseDetails />} />
+          </Route>
+        </Routes>
+      </Router>
+    </AuthProvider>
   );
 }
 

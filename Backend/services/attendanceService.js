@@ -5,15 +5,20 @@ import AttendanceSession from "../models/AttendanceSession.js";
 /**
  * Process attendance results from face recognition API.
  *
- * 1. Mark recognized students as "present"
- * 2. Mark remaining class students as "absent"
- * 3. Update the session with recognized_students and status
+ * The API returns identities as "last digits" (e.g. "21", "4", "25").
+ * We match these against the numeric suffix of each enrolled student's
+ * student_id (e.g. "20220104021" → suffix 21).
+ *
+ * 1. Match recognized identities → enrolled students using suffix matching
+ * 2. Mark matched students as "present"
+ * 3. Mark remaining class students as "absent"
+ * 4. Update the session with recognized_students and status
  *
  * @param {string}   sessionId           AttendanceSession _id
  * @param {string}   classId             Class _id
- * @param {Array}    recognizedStudents  [{ student_id, confidence }]
+ * @param {Array}    recognizedStudents  [{ student_id, confidence }]  student_id = identity string
  * @param {Array}    classStudentIds     Array of Student ObjectIds in the class
- * @returns {Object} { presentCount, absentCount, records }
+ * @returns {Object} { presentCount, absentCount, totalStudents, records }
  */
 const processAttendance = async (
   sessionId,
@@ -24,26 +29,49 @@ const processAttendance = async (
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  // Map student_id strings → Student documents
-  const recognizedIdStrings = recognizedStudents.map((r) => r.student_id);
-
-  const matchedStudents = await Student.find({
-    student_id: { $in: recognizedIdStrings },
+  // Load all enrolled student documents
+  const enrolledStudents = await Student.find({
     _id: { $in: classStudentIds },
   });
 
-  const matchedObjectIds = new Set(matchedStudents.map((s) => s._id.toString()));
+  // Build a lookup: numeric suffix → Student document
+  // e.g. "20220104021" → suffix 21
+  const suffixToStudent = {};
+  for (const student of enrolledStudents) {
+    // Extract the trailing 3 digits and parse as integer to strip leading zeros
+    const match = student.student_id.match(/(\d{3})$/);
+    if (match) {
+      const suffixNum = parseInt(match[1], 10);
+      suffixToStudent[suffixNum] = student;
+    }
+  }
 
-  // Build a confidence lookup
+  // Match each recognized identity to an enrolled student
+  const matchedStudents = [];
   const confidenceLookup = {};
+
   for (const r of recognizedStudents) {
-    confidenceLookup[r.student_id] = r.confidence;
+    const identityNum = parseInt(r.student_id, 10);
+    if (isNaN(identityNum)) continue;
+
+    const student = suffixToStudent[identityNum];
+    if (student) {
+      matchedStudents.push(student);
+      confidenceLookup[student._id.toString()] = r.confidence;
+    } else {
+      console.warn(
+        `⚠️  Identity "${r.student_id}" did not match any enrolled student`
+      );
+    }
   }
 
-  const studentIdToStudentDocMap = {};
-  for (const s of matchedStudents) {
-    studentIdToStudentDocMap[s._id.toString()] = s;
-  }
+  const matchedObjectIds = new Set(
+    matchedStudents.map((s) => s._id.toString())
+  );
+
+  console.log(
+    `📋 Matched ${matchedStudents.length}/${recognizedStudents.length} recognized identities to enrolled students`
+  );
 
   const records = [];
 
@@ -57,7 +85,8 @@ const processAttendance = async (
         session: sessionId,
         date: today,
         status: "present",
-        confidence_score: confidenceLookup[student.student_id] || null,
+        confidence_score:
+          confidenceLookup[student._id.toString()] || null,
       },
       { upsert: true, new: true }
     );
@@ -92,7 +121,12 @@ const processAttendance = async (
   const presentCount = matchedStudents.length;
   const absentCount = classStudentIds.length - presentCount;
 
-  return { presentCount, absentCount, totalStudents: classStudentIds.length, records };
+  return {
+    presentCount,
+    absentCount,
+    totalStudents: classStudentIds.length,
+    records,
+  };
 };
 
 export default processAttendance;

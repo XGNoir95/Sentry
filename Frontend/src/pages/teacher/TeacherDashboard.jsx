@@ -2,7 +2,10 @@ import React, { useState, useEffect, useRef } from "react";
 import {
   BookOpen, Users, FileWarning, TrendingUp,
   Search, Plus, Hash, Clock, ShieldCheck, ChevronDown,
+  Loader2,
 } from "lucide-react";
+import { useAuth } from "../../context/AuthContext";
+import { teacherAPI } from "../../services/api";
 
 /* ── Count-up hook ───────────────────────────────────────────────────────── */
 const useCountUp = (target, duration = 1200, suffix = "") => {
@@ -21,7 +24,7 @@ const useCountUp = (target, duration = 1200, suffix = "") => {
   return suffix ? `${val}${suffix}` : val;
 };
 
-/* ── Stat Card — identical style to student StatCard ────────────────────── */
+/* ── Stat Card ────────────────────────────────────────────────────────────── */
 const StatCard = ({ label, rawValue, suffix, sub, Icon, accent, iconBg, alert }) => {
   const animated = useCountUp(rawValue, 1200, suffix);
   return (
@@ -130,7 +133,7 @@ const AttendanceChart = ({ data }) => {
     >
       <defs>
         <linearGradient id="tAreaGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%"   stopColor="#4DB990" stopOpacity="0.18" />
+          <stop offset="0%" stopColor="#4DB990" stopOpacity="0.18" />
           <stop offset="100%" stopColor="#4DB990" stopOpacity="0.01" />
         </linearGradient>
         <clipPath id="tLineClip">
@@ -138,7 +141,6 @@ const AttendanceChart = ({ data }) => {
         </clipPath>
       </defs>
 
-      {/* Y-axis grid + labels */}
       {yTicks.map((tick) => {
         const y = toY(tick);
         return (
@@ -158,7 +160,6 @@ const AttendanceChart = ({ data }) => {
         );
       })}
 
-      {/* X-axis labels */}
       {data.map((d, i) => (
         <text
           key={i} x={toX(i)} y={H - 6}
@@ -169,10 +170,7 @@ const AttendanceChart = ({ data }) => {
         </text>
       ))}
 
-      {/* Area */}
       <path d={areaD} fill="url(#tAreaGrad)" clipPath="url(#tLineClip)" />
-
-      {/* Line */}
       <path
         d={pathD} fill="none"
         stroke="#4DB990" strokeWidth={2.5}
@@ -180,7 +178,6 @@ const AttendanceChart = ({ data }) => {
         clipPath="url(#tLineClip)"
       />
 
-      {/* Points + value labels */}
       {points.map((p, i) =>
         p.x <= PAD.left + clipW ? (
           <g key={i}>
@@ -199,10 +196,10 @@ const AttendanceChart = ({ data }) => {
   );
 };
 
-/* ── Chart Panel — mirrors student DonutChart panel style ────────────────── */
+/* ── Chart Panel ─────────────────────────────────────────────────────────── */
 const TrendPanel = () => {
   const [filter, setFilter] = useState("All Courses");
-  const filters = ["All Courses", "CS301", "MTH205", "ENG102"];
+  const filters = ["All Courses"];
 
   const chartData = [
     { day: "Mon", value: 89 },
@@ -215,7 +212,6 @@ const TrendPanel = () => {
   return (
     <div className="flex lg:w-1/2 flex-col">
       <div className="flex w-full flex-col rounded-[14px] border border-[#e5e7eb] bg-[#f9fafb] p-5 h-full">
-        {/* Header row */}
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="text-[0.86rem] font-semibold uppercase tracking-[0.1em] text-slate-400">
@@ -225,17 +221,15 @@ const TrendPanel = () => {
               Average across all sessions
             </p>
           </div>
-          {/* Filter pills */}
           <div className="flex flex-wrap gap-1.5">
             {filters.map((f) => (
               <button
                 key={f}
                 onClick={() => setFilter(f)}
-                className={`rounded-full px-3 py-1 text-[0.75rem] font-bold transition-all duration-150 ${
-                  filter === f
+                className={`rounded-full px-3 py-1 text-[0.75rem] font-bold transition-all duration-150 ${filter === f
                     ? "bg-[#05100E] text-white"
                     : "border border-[#e5e7eb] bg-white text-slate-500 hover:bg-[#f3f4f6]"
-                }`}
+                  }`}
               >
                 {f}
               </button>
@@ -243,12 +237,10 @@ const TrendPanel = () => {
           </div>
         </div>
 
-        {/* Chart */}
         <div className="flex-1 min-h-0">
           <AttendanceChart data={chartData} />
         </div>
 
-        {/* Summary row */}
         <div className="mt-3 flex items-center gap-5 text-[0.9rem] font-medium text-slate-500">
           <span className="flex items-center gap-2">
             <span className="inline-block h-[9px] w-[9px] rounded-[3px] bg-[#f0fdf4] border border-[#16a34a]" />
@@ -265,10 +257,20 @@ const TrendPanel = () => {
 };
 
 /* ── Main Dashboard ──────────────────────────────────────────────────────── */
-const TeacherDashboard = () => {
+const TeacherDashboard = ({ refreshKey = 0, onDataChange, searchQuery, setSearchQuery }) => {
+  const { user } = useAuth();
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [selectedDays, setSelectedDays] = useState([]);
   const scheduleRef = useRef(null);
+
+  // API state
+  const [classes, setClasses] = useState([]);
+  const [stats, setStats] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [courseName, setCourseName] = useState("");
+  const [courseCode, setCourseCode] = useState("");
+  const [createLoading, setCreateLoading] = useState(false);
+  const [createMsg, setCreateMsg] = useState({ type: "", text: "" });
 
   useEffect(() => {
     const handler = (e) => {
@@ -279,6 +281,26 @@ const TeacherDashboard = () => {
     return () => document.removeEventListener("mousedown", handler);
   }, []);
 
+  // Fetch classes + stats
+  const fetchData = async () => {
+    try {
+      const [classRes, statsRes] = await Promise.all([
+        teacherAPI.getClasses(),
+        teacherAPI.getStats(),
+      ]);
+      setClasses(classRes.data.data.classes || []);
+      setStats(statsRes.data.data);
+    } catch (err) {
+      console.error("Failed to fetch data:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchData();
+  }, [refreshKey]);
+
   const toggleDay = (day) => {
     const order = ["Sun", "Mon", "Tue", "Wed", "Thu"];
     setSelectedDays((prev) => {
@@ -287,10 +309,47 @@ const TeacherDashboard = () => {
     });
   };
 
+  const handleCreateCourse = async () => {
+    if (!courseName.trim() || !courseCode.trim()) {
+      setCreateMsg({ type: "error", text: "Course name and code are required." });
+      return;
+    }
+    setCreateLoading(true);
+    setCreateMsg({ type: "", text: "" });
+    try {
+      const dayMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4 };
+      await teacherAPI.createClass({
+        class_name: courseName.trim(),
+        class_code: courseCode.trim(),
+        schedule: selectedDays.length ? selectedDays.join(", ") : "",
+        scheduleDays: selectedDays.map((d) => dayMap[d]).filter((d) => d !== undefined),
+      });
+      setCreateMsg({ type: "success", text: "Course created successfully!" });
+      setCourseName("");
+      setCourseCode("");
+      setSelectedDays([]);
+      // Refresh this component + notify siblings
+      await fetchData();
+      onDataChange?.();
+    } catch (err) {
+      const msg = err.response?.data?.message || "Failed to create course.";
+      setCreateMsg({ type: "error", text: msg });
+    } finally {
+      setCreateLoading(false);
+    }
+  };
+
+  // Use real stats from the API
+  const totalStudents = stats?.totalStudents || classes.reduce((s, c) => s + (c.students?.length || 0), 0);
+  const avgAttendance = stats?.avgAttendance || 0;
+  const atRiskCount = stats?.totalAtRisk || 0;
+
+  const displayName = user?.name || "Teacher";
+
   const statCards = [
     {
       label: "Active Courses",
-      rawValue: 4,
+      rawValue: classes.length,
       suffix: "",
       sub: "This semester",
       Icon: BookOpen,
@@ -299,7 +358,7 @@ const TeacherDashboard = () => {
     },
     {
       label: "Total Students",
-      rawValue: 128,
+      rawValue: totalStudents,
       suffix: "",
       sub: "Enrolled across courses",
       Icon: Users,
@@ -308,17 +367,17 @@ const TeacherDashboard = () => {
     },
     {
       label: "Students at Risk",
-      rawValue: 7,
+      rawValue: atRiskCount,
       suffix: "",
-      sub: "Review their actions",
+      sub: "Below 75% attendance",
       Icon: FileWarning,
       accent: "#dc2626",
       iconBg: "#fef2f2",
-      alert: "Action Needed",
+      alert: atRiskCount > 0 ? "Action Needed" : undefined,
     },
     {
       label: "Avg. Attendance",
-      rawValue: 86,
+      rawValue: avgAttendance,
       suffix: "%",
       sub: "Across all courses",
       Icon: TrendingUp,
@@ -327,13 +386,26 @@ const TeacherDashboard = () => {
     },
   ];
 
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-24">
+        <div className="h-10 w-10 animate-spin rounded-full border-[3px] border-[#e5e7eb] border-t-[#4DB990]" />
+      </div>
+    );
+  }
+
+  const today = new Date();
+  const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const dateStr = `${dayNames[today.getDay()]}, ${monthNames[today.getMonth()]} ${today.getDate()} · ${today.getFullYear()}`;
+
   return (
     <>
       {/* ── Header ── */}
       <div className="mb-6 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
           <p className="text-[0.82rem] font-bold uppercase tracking-[0.08em] text-slate-400 mb-1">
-            Monday, March 25 · Spring 2024
+            {dateStr}
           </p>
           <h1 className="mt-2 text-[1.75rem] font-bold tracking-tight text-[#05100E]">
             Teacher Dashboard
@@ -344,6 +416,8 @@ const TeacherDashboard = () => {
           <input
             type="text"
             placeholder="Search students, courses..."
+            value={searchQuery || ""}
+            onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full bg-transparent text-[0.9rem] text-slate-700 outline-none placeholder:text-slate-400"
           />
         </div>
@@ -355,14 +429,13 @@ const TeacherDashboard = () => {
         {/* Main card */}
         <div className="rounded-3xl border border-[#e5e7eb] bg-white p-5 shadow-[0_4px_24px_rgba(0,0,0,0.06)] sm:p-6">
           <h2 className="text-[1.75rem] font-bold tracking-tight text-[#111827]">
-            Welcome back, Dr. Turing!
+            Welcome back, {displayName}!
           </h2>
           <p className="mt-1 text-[1.15rem] text-slate-400">
-            Here's your attendance overview for the Spring 2024 semester.
+            Here's your attendance overview for this semester.
           </p>
 
           <div className="mt-5 flex flex-col gap-5 lg:flex-row lg:items-stretch">
-            {/* 2×2 stat grid */}
             <div className="grid grid-cols-2 gap-3 lg:w-1/2">
               {statCards.map((card) => (
                 <StatCard key={card.label} {...card} />
@@ -371,7 +444,6 @@ const TeacherDashboard = () => {
 
             <div className="hidden w-px bg-[#f3f4f6] lg:block" />
 
-            {/* Trend chart panel */}
             <TrendPanel />
           </div>
         </div>
@@ -385,7 +457,6 @@ const TeacherDashboard = () => {
 
           <div className="flex flex-1 flex-col justify-between rounded-[14px] border border-[#e5e7eb] bg-[#f9fafb] p-4">
             <div>
-              {/* Icon */}
               <div className="mb-5 lg:mb-3 flex h-11 w-11 items-center justify-center rounded-[10px] bg-[#05100E] text-white">
                 <ShieldCheck size={18} />
               </div>
@@ -404,21 +475,20 @@ const TeacherDashboard = () => {
                 to join.
               </p>
 
-              {/* Inline form fields */}
               <div className="mt-5 flex flex-col gap-3">
-                {/* Course name */}
                 <div>
                   <label className="mb-1 block text-[0.72rem] font-bold uppercase tracking-[0.1em] text-slate-400">
                     Course Name
                   </label>
                   <input
                     type="text"
+                    value={courseName}
+                    onChange={(e) => setCourseName(e.target.value)}
                     placeholder="e.g. Data Structures & Algorithms"
                     className="w-full rounded-[10px] border border-[#e5e7eb] bg-white px-4 py-2.5 text-[0.9rem] font-medium text-slate-700 outline-none transition focus:border-[#4DB990] focus:ring-2 focus:ring-[#4DB990]/20"
                   />
                 </div>
 
-                {/* Course code + schedule row */}
                 <div className="grid grid-cols-[0.9fr_1.7fr] gap-2">
                   <div>
                     <label className="mb-1 flex items-center gap-1 text-[0.72rem] font-bold uppercase tracking-[0.1em] text-slate-400">
@@ -426,12 +496,13 @@ const TeacherDashboard = () => {
                     </label>
                     <input
                       type="text"
+                      value={courseCode}
+                      onChange={(e) => setCourseCode(e.target.value)}
                       placeholder="CS301-24"
                       className="w-full rounded-[10px] border border-[#e5e7eb] bg-white px-3 py-2.5 font-mono text-[0.88rem] text-slate-700 outline-none transition focus:border-[#4DB990] focus:ring-2 focus:ring-[#4DB990]/20"
                     />
                   </div>
 
-                  {/* ── Schedule day-picker ── */}
                   <div>
                     <label className="mb-1 flex items-center gap-1 text-[0.72rem] font-bold uppercase tracking-[0.1em] text-slate-400">
                       <Clock size={10} /> Schedule
@@ -459,7 +530,7 @@ const TeacherDashboard = () => {
                       {scheduleOpen && (
                         <div className="absolute top-[calc(100%+6px)] left-0 right-0 z-50 rounded-[10px] border border-[#e5e7eb] bg-white p-2 shadow-[0_4px_16px_rgba(0,0,0,0.08)]">
                           <div className="grid grid-cols-5 gap-1">
-                            {[ "Sun", "Mon", "Tue", "Wed", "Thu"].map((day) => (
+                            {["Sun", "Mon", "Tue", "Wed", "Thu"].map((day) => (
                               <button
                                 key={day}
                                 type="button"
@@ -494,7 +565,6 @@ const TeacherDashboard = () => {
                   </div>
                 </div>
 
-                {/* Biometric toggle */}
                 <div className="flex items-center gap-2 pt-1">
                   <input
                     type="checkbox"
@@ -511,8 +581,26 @@ const TeacherDashboard = () => {
             </div>
           </div>
 
-          <button className="mt-3 flex w-full items-center justify-center gap-2 rounded-[10px] bg-[#05100E] px-4 py-3 text-[1rem] font-bold text-white transition hover:bg-[#1f2937] lg:text-[0.9rem]">
-            <Plus size={18} /> Create Course
+          {/* Create messages */}
+          {createMsg.text && (
+            <div className={`mt-3 rounded-lg px-3 py-2 text-sm font-medium ${createMsg.type === "success"
+                ? "bg-green-50 text-green-700 border border-green-200"
+                : "bg-red-50 text-red-600 border border-red-200"
+              }`}>
+              {createMsg.text}
+            </div>
+          )}
+
+          <button
+            onClick={handleCreateCourse}
+            disabled={createLoading}
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-[10px] bg-[#05100E] px-4 py-3 text-[1rem] font-bold text-white transition hover:bg-[#1f2937] lg:text-[0.9rem] disabled:opacity-60 disabled:cursor-not-allowed"
+          >
+            {createLoading ? (
+              <><Loader2 size={18} className="animate-spin" /> Creating…</>
+            ) : (
+              <><Plus size={18} /> Create Course</>
+            )}
           </button>
         </div>
 
