@@ -5,10 +5,8 @@ let io;
 export const initSocket = (httpServer) => {
   io = new Server(httpServer, {
     cors: {
-      origin: process.env.FRONTEND_URL 
-        ? process.env.FRONTEND_URL.split(",") 
-        : "http://localhost:5173",
-      methods: ["GET", "POST"],
+      origin: true, // Allow any origin and reflect it
+      methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
       credentials: true,
     },
   });

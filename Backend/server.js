@@ -28,9 +28,7 @@ initSocket(httpServer);
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 app.use(
   cors({
-    origin: process.env.FRONTEND_URL 
-      ? process.env.FRONTEND_URL.split(",") 
-      : "http://localhost:5173",
+    origin: true, // Allow any origin and reflect it (works for localhost, 127.0.0.1, and deployed sites)
     credentials: true,
   })
 );
