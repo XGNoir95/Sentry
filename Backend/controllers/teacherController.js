@@ -161,6 +161,9 @@ export const resolveAppeal = catchAsync(async (req, res) => {
     });
   }
 
+  // Notify all connected clients to refresh data
+  getIO().emit("refresh-data");
+
   apiResponse(res, 200, `Appeal ${status}`, { appeal });
 });
 

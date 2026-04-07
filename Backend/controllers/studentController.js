@@ -269,6 +269,9 @@ export const submitAppeal = catchAsync(async (req, res) => {
     reason: reason.trim(),
   });
 
+  // Notify all connected clients to refresh data
+  getIO().emit("refresh-data");
+
   apiResponse(res, 201, "Appeal submitted successfully", { appeal });
 });
 
