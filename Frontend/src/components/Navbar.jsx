@@ -1,10 +1,11 @@
-import React, { useContext, useState } from "react";
+import React, { useContext, useState, useRef, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Menu, X, LayoutDashboard, BookOpen,
-  FileWarning, FileText, ChevronDown, User,
+  FileWarning, FileText, ChevronDown, User, LogOut,
 } from "lucide-react";
-import { NavContext } from "../context/NavContext"; // adjust path as needed
+import { NavContext } from "../context/NavContext";
+import { useAuth } from "../context/AuthContext";
 
 const navItems = [
   { name: "Dashboard", id: "dashboard", icon: LayoutDashboard },
@@ -14,9 +15,28 @@ const navItems = [
 
 const Navbar = () => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const { activeSection, scrollToSection } = useContext(NavContext);
+  const { user, logout } = useAuth();
   const location  = useLocation();
   const navigate  = useNavigate();
+  const profileRef = useRef(null);
+
+  useEffect(() => {
+    const handler = (e) => {
+      if (profileRef.current && !profileRef.current.contains(e.target))
+        setProfileOpen(false);
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, []);
+
+  const handleLogout = () => {
+    logout();
+    navigate("/", { replace: true });
+  };
+
+  const displayName = user?.name || "Student";
 
   const handleNav = (id) => {
     if (location.pathname !== "/student/dashboard") {
@@ -79,17 +99,26 @@ const Navbar = () => {
         </nav>
 
         {/* Profile */}
-        <div className="hidden items-center lg:flex">
-          <button type="button" className="flex items-center gap-3 rounded-full border border-white/10 bg-white/5 px-6 py-2 shadow-sm transition hover:border-[#4DB990]/40 hover:bg-white/10">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#B5EACB]/20 text-[#B5EACB]">
-              <User size={20} />
-            </div>
-            <div className="text-left">
-              <p className="text-[1rem] font-semibold text-white">Jenny Wilson</p>
-              <p className="text-sm text-green-100/70">Student</p>
-            </div>
-            <ChevronDown size={16} className="ml-3 text-green-100/70" />
-          </button>
+        <div className="hidden items-center lg:flex" ref={profileRef}>
+          <div className="relative">
+            <button type="button" onClick={() => setProfileOpen(!profileOpen)} className="flex items-center gap-3 rounded-full border border-white/10 bg-white/5 px-6 py-2 shadow-sm transition hover:border-[#4DB990]/40 hover:bg-white/10">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#B5EACB]/20 text-[#B5EACB]">
+                <User size={20} />
+              </div>
+              <div className="text-left">
+                <p className="text-[1rem] font-semibold text-white">{displayName}</p>
+                <p className="text-sm text-green-100/70">Student</p>
+              </div>
+              <ChevronDown size={16} className={`ml-3 text-green-100/70 transition-transform ${profileOpen ? "rotate-180" : ""}`} />
+            </button>
+            {profileOpen && (
+              <div className="absolute right-0 top-[calc(100%+8px)] w-48 rounded-xl border border-white/10 bg-[#0a1f1a] p-2 shadow-xl">
+                <button onClick={handleLogout} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-red-400 transition hover:bg-white/5">
+                  <LogOut size={15} /> Sign Out
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Mobile toggle */}
@@ -122,11 +151,13 @@ const Navbar = () => {
                   <User size={20} />
                 </div>
                 <div>
-                  <p className="text-base font-semibold text-white">Jenny Wilson</p>
+                  <p className="text-base font-semibold text-white">{displayName}</p>
                   <p className="mt-0.5 text-sm text-green-100/70">Student</p>
                 </div>
               </div>
-              <ChevronDown size={16} className="text-green-100/70" />
+              <button onClick={handleLogout} className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-red-400 transition hover:bg-white/5">
+                <LogOut size={14} /> Logout
+              </button>
             </div>
           </div>
         </div>
